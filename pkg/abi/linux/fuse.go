@@ -81,6 +81,9 @@ const (
 	FUSE_NOTIFY_REPLY = 41
 	FUSE_BATCH_FORGET = 42
 	FUSE_FALLOCATE    = 43
+
+	// CUSE specific operations.
+	CUSE_INIT = 4096
 )
 
 const (
@@ -1280,3 +1283,133 @@ type FUSEFlushIn struct {
 	_         uint32 // padding
 	LockOwner uint64
 }
+
+// CUSE INIT flags and limits, from include/uapi/linux/fuse.h.
+const (
+	// CUSE_UNRESTRICTED_IOCTL indicates unrestricted ioctl support (including
+	// FUSE_IOCTL_RETRY).
+	CUSE_UNRESTRICTED_IOCTL = 1 << 0
+
+	// CUSE_INIT_INFO_MAX is the maximum length of the NUL-separated key=value
+	// device info trailing CUSEInitOut.
+	CUSE_INIT_INFO_MAX = 4096
+)
+
+// CUSEInitIn is the request sent by the kernel to a CUSE daemon on open of
+// /dev/cuse, analogous to struct cuse_init_in in include/uapi/linux/fuse.h.
+//
+// +marshal
+type CUSEInitIn struct {
+	_      structs.HostLayout
+	Major  uint32
+	Minor  uint32
+	Unused uint32
+	Flags  uint32
+}
+
+// CUSEInitOut is the fixed header of the reply sent by a CUSE daemon for
+// CUSE_INIT, analogous to struct cuse_init_out in include/uapi/linux/fuse.h.
+// It is followed by NUL-terminated KEY=VALUE device info strings.
+//
+// +marshal
+type CUSEInitOut struct {
+	_        structs.HostLayout
+	Major    uint32
+	Minor    uint32
+	Unused   uint32
+	Flags    uint32
+	MaxRead  uint32
+	MaxWrite uint32
+	DevMajor uint32
+	DevMinor uint32
+	Spare    [10]uint32
+}
+
+// SizeOfCUSEInitOut is the size of the CUSEInitOut struct.
+var SizeOfCUSEInitOut = uint32((*CUSEInitOut)(nil).SizeBytes())
+
+// FUSE_IOCTL flags and limits, from include/uapi/linux/fuse.h.
+const (
+	FUSE_IOCTL_COMPAT       = 1 << 0
+	FUSE_IOCTL_UNRESTRICTED = 1 << 1
+	FUSE_IOCTL_RETRY        = 1 << 2
+	FUSE_IOCTL_32BIT        = 1 << 3
+	FUSE_IOCTL_DIR          = 1 << 4
+	FUSE_IOCTL_COMPAT_X32   = 1 << 5
+
+	FUSE_IOCTL_MAX_IOV = 256
+)
+
+// FUSEIoctlIn is the fixed header of a FUSE_IOCTL request, analogous to
+// struct fuse_ioctl_in in include/uapi/linux/fuse.h.
+//
+// +marshal
+type FUSEIoctlIn struct {
+	_       structs.HostLayout
+	Fh      uint64
+	Flags   uint32
+	Cmd     uint32
+	Arg     uint64
+	InSize  uint32
+	OutSize uint32
+}
+
+// SizeOfFUSEIoctlIn is the size of the FUSEIoctlIn struct.
+var SizeOfFUSEIoctlIn = uint32((*FUSEIoctlIn)(nil).SizeBytes())
+
+// FUSEIoctlPayloadIn combines FUSEIoctlIn and its input payload bytes.
+//
+// +marshal dynamic
+type FUSEIoctlPayloadIn struct {
+	_       structs.HostLayout
+	Header  FUSEIoctlIn
+	Payload primitive.ByteSlice `hostlayout:"ignore"`
+}
+
+// SizeBytes implements marshal.Marshallable.SizeBytes.
+func (r *FUSEIoctlPayloadIn) SizeBytes() int {
+	if r == nil {
+		return int(SizeOfFUSEIoctlIn)
+	}
+	return r.Header.SizeBytes() + r.Payload.SizeBytes()
+}
+
+// MarshalBytes implements marshal.Marshallable.MarshalBytes.
+func (r *FUSEIoctlPayloadIn) MarshalBytes(dst []byte) []byte {
+	dst = r.Header.MarshalUnsafe(dst)
+	dst = r.Payload.MarshalUnsafe(dst)
+	return dst
+}
+
+// UnmarshalBytes implements marshal.Marshallable.UnmarshalBytes.
+func (r *FUSEIoctlPayloadIn) UnmarshalBytes(src []byte) []byte {
+	panic("Unimplemented, FUSEIoctlPayloadIn is never unmarshalled")
+}
+
+// FUSEIoctlIovec describes a user memory region for FUSE_IOCTL_RETRY,
+// analogous to struct fuse_ioctl_iovec in include/uapi/linux/fuse.h.
+//
+// +marshal
+type FUSEIoctlIovec struct {
+	_    structs.HostLayout
+	Base uint64
+	Len  uint64
+}
+
+// SizeOfFUSEIoctlIovec is the size of the FUSEIoctlIovec struct.
+var SizeOfFUSEIoctlIovec = uint32((*FUSEIoctlIovec)(nil).SizeBytes())
+
+// FUSEIoctlOut is the fixed header of a FUSE_IOCTL reply, analogous to
+// struct fuse_ioctl_out in include/uapi/linux/fuse.h.
+//
+// +marshal
+type FUSEIoctlOut struct {
+	_       structs.HostLayout
+	Result  int32
+	Flags   uint32
+	InIovs  uint32
+	OutIovs uint32
+}
+
+// SizeOfFUSEIoctlOut is the size of the FUSEIoctlOut struct.
+var SizeOfFUSEIoctlOut = uint32((*FUSEIoctlOut)(nil).SizeBytes())
