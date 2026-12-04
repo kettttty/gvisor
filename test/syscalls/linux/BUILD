@@ -5801,6 +5801,24 @@ cc_binary(
 )
 
 cc_binary(
+    name = "cuse_test",
+    testonly = 1,
+    srcs = ["cuse.cc"],
+    linkstatic = 1,
+    malloc = "//test/util:errno_safe_allocator",
+    deps = select_gtest() + [
+        "//test/util:capability_util",
+        "//test/util:eventfd_util",
+        "//test/util:file_descriptor",
+        "//test/util:posix_error",
+        "//test/util:save_util",
+        "//test/util:test_main",
+        "//test/util:test_util",
+        "//test/util:thread_util",
+    ],
+)
+
+cc_binary(
     name = "fuse_test",
     testonly = 1,
     srcs = ["fuse.cc"],

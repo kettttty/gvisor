@@ -200,6 +200,10 @@ syscall_test(
 )
 
 syscall_test(
+    test = "//test/syscalls/linux:cuse_test",
+)
+
+syscall_test(
     allow_native = False,
     test = "//test/syscalls/linux:dev_test",
 )
