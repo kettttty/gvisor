@@ -19,11 +19,18 @@ import (
 	"gvisor.dev/gvisor/pkg/sentry/vfs"
 )
 
-// Register registers the FUSE device with vfsObj.
+// Register registers the FUSE and CUSE devices with vfsObj.
 func Register(vfsObj *vfs.VirtualFilesystem) error {
-	return vfsObj.RegisterDevice(vfs.CharDevice, linux.MISC_MAJOR, fuseDevMinor, fuseDevice{}, &vfs.RegisterDeviceOptions{
+	if err := vfsObj.RegisterDevice(vfs.CharDevice, linux.MISC_MAJOR, fuseDevMinor, fuseDevice{}, &vfs.RegisterDeviceOptions{
 		GroupName: "misc",
 		Pathname:  "fuse",
 		FilePerms: 0666,
+	}); err != nil {
+		return err
+	}
+	return vfsObj.RegisterDevice(vfs.CharDevice, linux.MISC_MAJOR, cuseDevMinor, cuseDevice{}, &vfs.RegisterDeviceOptions{
+		GroupName: "misc",
+		Pathname:  "cuse",
+		FilePerms: 0600,
 	})
 }

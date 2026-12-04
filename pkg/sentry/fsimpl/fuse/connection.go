@@ -438,7 +438,8 @@ func (conn *connection) CallAsync(ctx context.Context, r *Request) error {
 
 // Call makes a request to the server.
 // Block before the connection is initialized.
-// When the Request is FUSE_INIT, it will not be blocked before initialization.
+// When the Request is FUSE_INIT or CUSE_INIT, it will not be blocked before
+// initialization.
 // Task should never be nil.
 //
 // For a sync request, it blocks the invoking task until
@@ -456,7 +457,7 @@ func (conn *connection) CallAsync(ctx context.Context, r *Request) error {
 // as documented in include/uapi/linux/fuse.h:FUSE_FORGET.
 func (conn *connection) Call(ctx context.Context, r *Request) (*Response, error) {
 	// Block requests sent before connection is initialized.
-	if !conn.isInitialized() && r.hdr.Opcode != linux.FUSE_INIT {
+	if !conn.isInitialized() && r.hdr.Opcode != linux.FUSE_INIT && r.hdr.Opcode != linux.CUSE_INIT {
 		if err := blockKillable(ctx, conn.initializedChan); err != nil {
 			return nil, linuxError(err)
 		}
@@ -821,30 +822,38 @@ func (conn *connection) read(ctx context.Context, dst usermem.IOSequence) (int64
 }
 
 func (conn *connection) write(ctx context.Context, src usermem.IOSequence) (int64, error) {
+	n, _, err := conn.writeLocked(ctx, src)
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+func (conn *connection) writeLocked(ctx context.Context, src usermem.IOSequence) (int64, *Response, error) {
 	conn.mu.Lock()
 	defer conn.mu.Unlock()
 	var hdr linux.FUSEHeaderOut
 	if src.NumBytes() < int64(hdr.SizeBytes()) {
-		return 0, linuxerr.EINVAL
+		return 0, nil, linuxerr.EINVAL
 	}
 	n, err := src.CopyIn(ctx, conn.writeBuf[:])
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	hdr.UnmarshalBytes(conn.writeBuf[:])
 	if src.NumBytes() != int64(hdr.Len) {
-		return 0, linuxerr.EINVAL
+		return 0, nil, linuxerr.EINVAL
 	}
 
 	if hdr.Unique&linux.FUSE_INT_REQ_BIT != 0 {
 		fut, err := conn.handleInterruptReplyLocked(&hdr, src.NumBytes())
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		if fut != nil {
 			conn.queueInterruptLocked(fut)
 		}
-		return int64(n), nil
+		return int64(n), nil, nil
 	}
 
 	fut, ok := conn.completions[hdr.Unique]
@@ -852,7 +861,7 @@ func (conn *connection) write(ctx context.Context, src usermem.IOSequence) (int6
 		// Server sent us a response for a request we never sent, or for which
 		// we already received a reply, or which was abandoned (e.g. aborted).
 		// As in Linux, return ENOENT, which FUSE servers expect in this case.
-		return 0, linuxerr.ENOENT
+		return 0, nil, linuxerr.ENOENT
 	}
 	delete(conn.completions, hdr.Unique)
 
@@ -865,12 +874,15 @@ func (conn *connection) write(ctx context.Context, src usermem.IOSequence) (int6
 		src = src.DropFirst(len(conn.writeBuf))
 		n2, err := src.CopyIn(ctx, fut.data[len(conn.writeBuf):])
 		if err != nil {
-			return 0, err
+			return 0, nil, err
 		}
 		n += n2
 	}
 	if err := conn.sendResponse(ctx, fut); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return int64(n), nil
+	if fut.async && fut.opcode == linux.CUSE_INIT {
+		return int64(n), fut.getResponse(), nil
+	}
+	return int64(n), nil, nil
 }
